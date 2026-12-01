@@ -234,10 +234,20 @@ let view = 'inicio';
 const ui = { prodQ: '', prodCat: '', movTipo: '', movMes: todayStr().slice(0, 7), movQ: '', balAnio: new Date().getFullYear(), balMes: new Date().getMonth(), calMes: todayStr().slice(0, 7), calSel: todayStr(), provQ: '' };
 $('#nav').addEventListener('click', (e) => { const a = e.target.closest('a[data-view]'); if (a) go(a.dataset.view); });
 const NAV_SEC = ['productos', 'proveedores', 'balance', 'calendario', 'ajustes', 'mas'];
-function go(v) { view = v; $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === v || (a.dataset.view === 'mas' && NAV_SEC.includes(v)))); render(); window.scrollTo(0, 0); }
+// Secciones que se pueden apagar desde Ajustes. Turnos y Ajustes quedan siempre.
+// Por defecto solo Turnos está prendido (el tío usa solo eso); el resto vuelve con un toque.
+const SECCIONES = [['inicio', '🏠', 'Inicio'], ['asistente', '💬', 'Asistente'], ['catering', '🍽️', 'Catering'], ['finanzas', '💵', 'Movimientos'], ['productos', '📦', 'Productos y stock'], ['proveedores', '🚚', 'Proveedores'], ['balance', '📊', 'Balance'], ['calendario', '📅', 'Calendario y deudas']];
+function secOn(v) { if (v === 'turnos' || v === 'ajustes' || v === 'mas') return true; return (state.config.secciones || {})[v] === true; }
+function navSecciones() {
+  const vis = $$('#nav a[data-view]').filter((a) => a.dataset.view !== 'mas');
+  vis.forEach((a) => a.classList.toggle('sec-off', !secOn(a.dataset.view)));
+  // en el celular, si entran todas en la barra de abajo, no hace falta el botón "Más"
+  document.body.classList.toggle('nav-pocas', vis.filter((a) => secOn(a.dataset.view)).length <= 5);
+}
+function go(v) { if (!secOn(v)) { const s = SECCIONES.find((x) => x[0] === v); toast(`${s ? s[2] : 'Esa sección'} está apagada. Se prende en Ajustes › Secciones.`); v = 'turnos'; } view = v; $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === v || (a.dataset.view === 'mas' && NAV_SEC.includes(v)))); render(); window.scrollTo(0, 0); }
 // Celular: pantalla "Más" con el resto de las secciones
 function vMas() {
-  const items = [['inicio', '🏠', 'Inicio'], ['asistente', '💬', 'Asistente'], ['turnos', '👥', 'Turnos'], ['catering', '🍽️', 'Catering'], ['finanzas', '💵', 'Movimientos'], ['productos', '📦', 'Productos y stock'], ['proveedores', '🚚', 'Proveedores'], ['balance', '📊', 'Balance'], ['calendario', '📅', 'Calendario y deudas'], ['ajustes', '⚙️', 'Ajustes']];
+  const items = [['turnos', '👥', 'Turnos'], ...SECCIONES, ['ajustes', '⚙️', 'Ajustes']].filter(([v]) => secOn(v));
   return `<h1>Menú</h1><div class="mas-grid">${items.map(([v, i, l]) => `<button class="mas-it" data-act="goto" data-id="${v}"><span>${i}</span>${l}</button>`).join('')}</div><p class="small muted mt">versión ${esc(window.APP_VERSION || '')}</p>`;
 }
 
@@ -249,6 +259,9 @@ function render() {
   document.body.classList.toggle('login', !!needLogin());
   syncBadge();
   if (needLogin()) { $('#main').innerHTML = vLogin(); const pw = $('#lgPass'); if (pw) pw.onkeydown = (e) => { if (e.key === 'Enter') ACTS.lgGo(); }; return; }
+  navSecciones();
+  if (!secOn(view)) view = 'turnos';
+  $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === view || (a.dataset.view === 'mas' && NAV_SEC.includes(view))));
   const fn = { inicio: vInicio, productos: vProductos, proveedores: vProveedores, finanzas: vFinanzas, balance: vBalance, calendario: vCalendario, turnos: vTurnos, catering: vCatering, ajustes: vAjustes, mas: vMas, asistente: typeof vAsistente === 'function' ? vAsistente : vInicio }[view];
   // al redibujar, la pantalla y las planillas con desplazamiento quedan donde estaban
   const scrolls = $$('#main .xls-wrap, #main .tablewrap, #main .tg-wrap, #main .locales, #main .tabs').map((el) => [el.scrollLeft, el.scrollTop]);
@@ -500,6 +513,12 @@ function vAjustes() {
   const c = state.config;
   return `
   <h1>Ajustes y respaldo</h1><p class="sub">Datos del negocio y copias de seguridad.</p>
+  <h2>Secciones de la app</h2>
+  <div class="card"><p style="margin-top:0" class="small muted">Prendé solo lo que se usa. Apagar una sección no borra nada: sus datos quedan guardados y vuelven a aparecer al prenderla. Vale para la PC y el celular.</p>
+    <div class="secs">
+      <label class="sec-it fijo"><input type="checkbox" checked disabled> 👥 Turnos <span class="small muted">(siempre)</span></label>
+      ${SECCIONES.map(([v, i, l]) => `<label class="sec-it"><input type="checkbox" data-act="secToggle" data-id="${v}" ${secOn(v) ? 'checked' : ''}> ${i} ${l}</label>`).join('')}
+    </div></div>
   <div class="card"><div class="form">
     <label class="f full">Nombre del negocio<input id="cfgNeg" value="${esc(c.negocio)}"></label>
     <label class="f full">Tu nombre (para el saludo de Inicio)<input id="cfgSaludo" value="${esc(c.saludo || '')}" placeholder="Ej: Paulo Nardi"></label>
@@ -813,6 +832,7 @@ const ACTS = {
   calSel: (d) => { ui.calSel = d; render(); },
   calMove: (k) => { ui.calMes = addMonths(ui.calMes + '-01', Number(k)).slice(0, 7); render(); },
   calHoy: () => { ui.calMes = todayStr().slice(0, 7); ui.calSel = todayStr(); render(); },
+  secToggle: (v) => { state.config.secciones = { ...(state.config.secciones || {}), [v]: !secOn(v) }; commit(); toast(secOn(v) ? 'Sección prendida ✔' : 'Sección apagada (sus datos quedan guardados)'); },
   cfgSave: () => { state.config.negocio = $('#cfgNeg').value.trim() || 'Mi Negocio'; state.config.saludo = $('#cfgSaludo').value.trim(); try { localStorage.setItem('quien', $('#cfgQuien').value.trim()); } catch {} state.config.moneda = $('#cfgMon').value.trim() || '$'; state.config.avisoDias = Math.max(0, Number($('#cfgDias').value) || 0); commit(); toast('Ajustes guardados ✔'); },
   exportJson, importJson,
   lgGo: async () => {
